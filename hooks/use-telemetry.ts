@@ -70,6 +70,21 @@ function isTelemetryRecord(value: unknown): value is TelemetryRecord {
   );
 }
 
+/** Gabungkan riwayat dari database dengan data live tanpa duplikat. */
+function mergeRecords(
+  incoming: TelemetryRecord[],
+  current: TelemetryRecord[],
+): TelemetryRecord[] {
+  const byTime = new Map<number, TelemetryRecord>();
+
+  for (const record of incoming) byTime.set(record.receivedAt, record);
+  for (const record of current) byTime.set(record.receivedAt, record);
+
+  return [...byTime.values()]
+    .sort((a, b) => a.receivedAt - b.receivedAt)
+    .slice(-MAX_RECORDS);
+}
+
 export function useTelemetry() {
   const [status, setStatus] = useState<MqttStatus>("connecting");
   const [records, setRecords] = useState<TelemetryRecord[]>([]);
@@ -83,12 +98,20 @@ export function useTelemetry() {
   const [hydrated, setHydrated] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
+  const [fallback, setFallback] = useState(false);
 
   const modeRef = useRef<TelemetrySource>("live");
   const buzzerRef = useRef(false);
   const alarmRef = useRef(false);
   const connectedRef = useRef(false);
   const incidentIdRef = useRef(1);
+  const pendingRef = useRef<TelemetryRecord[]>([]);
+  const leaderRef = useRef(false);
+  const tabIdRef = useRef("");
+  const failureRef = useRef(0);
+  const latestReceivedRef = useRef<number | null>(null);
+  const lastPollRef = useRef(0);
 
   useEffect(() => {
     modeRef.current = mode;
@@ -129,6 +152,17 @@ export function useTelemetry() {
       setLastReceivedAt(now);
 
       if (source === "live") {
+        latestReceivedRef.current = now;
+        setFallback(false);
+      }
+
+      // Antrekan untuk disimpan ke database (batch tiap 5 detik).
+      pendingRef.current.push(record);
+      if (pendingRef.current.length > 200) {
+        pendingRef.current = pendingRef.current.slice(-200);
+      }
+
+      if (source === "live") {
         setOffline(false);
       } else {
         setSimOffline(false);
@@ -150,35 +184,92 @@ export function useTelemetry() {
     [pushIncident],
   );
 
-  // Muat log sesi sebelumnya dari localStorage (tanpa database).
+  // Muat riwayat: prioritaskan database, fallback ke cache localStorage.
   // Ditunda satu tick agar HTML hasil prerender dan render klien pertama sama
   // (menghindari hydration mismatch) sekaligus tidak memicu cascading render.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed: unknown = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            const valid = parsed.filter(isTelemetryRecord).slice(-MAX_RECORDS);
-            const last = valid.length > 0 ? valid[valid.length - 1] : null;
+    let cancelled = false;
 
-            if (last && Date.now() - last.receivedAt <= RESTORE_WINDOW_MS) {
-              setRecords((current) => (current.length > 0 ? current : valid));
-              setLastReceivedAt((current) => current ?? last.receivedAt);
-            } else if (valid.length > 0) {
-              window.localStorage.removeItem(STORAGE_KEY);
-            }
-          }
+    const timer = window.setTimeout(async () => {
+      let restoredFromDb = false;
+
+      try {
+        // Ambil bertahap: PostgREST membatasi baris per request, jadi minta
+        // beberapa halaman sampai buffer penuh atau data habis.
+        const pageSize = 1_000;
+        const collected: TelemetryRecord[] = [];
+        const maxPages = Math.ceil(MAX_RECORDS / pageSize);
+
+        for (let page = 1; page <= maxPages && !cancelled; page += 1) {
+          const response = await fetch(
+            `/api/telemetry?page=${page}&pageSize=${pageSize}`,
+            { cache: "no-store" },
+          );
+
+          if (!response.ok) throw new Error(String(response.status));
+
+          const data: unknown = await response.json();
+          const list = (data as { records?: unknown } | null)?.records;
+
+          if (!Array.isArray(list) || list.length === 0) break;
+
+          collected.push(...list.filter(isTelemetryRecord));
+
+          if (list.length < pageSize) break;
+        }
+
+        const valid = collected.slice(0, MAX_RECORDS);
+
+        if (valid.length > 0 && !cancelled) {
+          const newest = valid[0].receivedAt;
+
+          setRecords((current) => mergeRecords(valid, current));
+          setLastReceivedAt((current) => current ?? newest);
+          latestReceivedRef.current = Math.max(
+            latestReceivedRef.current ?? 0,
+            newest,
+          );
+          restoredFromDb = true;
         }
       } catch {
-        // localStorage dapat diblokir (mode privat / kuota penuh).
-      } finally {
-        setHydrated(true);
+        // API/database tidak tersedia → pakai cache localStorage di bawah.
       }
+
+      if (!restoredFromDb) {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed: unknown = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              const valid = parsed.filter(isTelemetryRecord).slice(-MAX_RECORDS);
+              const last = valid.length > 0 ? valid[valid.length - 1] : null;
+
+              if (last && Date.now() - last.receivedAt <= RESTORE_WINDOW_MS) {
+                if (!cancelled) {
+                  setRecords((current) => mergeRecords(valid, current));
+                  setLastReceivedAt((current) => current ?? last.receivedAt);
+                  latestReceivedRef.current = Math.max(
+                    latestReceivedRef.current ?? 0,
+                    last.receivedAt,
+                  );
+                }
+              } else if (valid.length > 0) {
+                window.localStorage.removeItem(STORAGE_KEY);
+              }
+            }
+          }
+        } catch {
+          // localStorage dapat diblokir (mode privat / kuota penuh).
+        }
+      }
+
+      if (!cancelled) setHydrated(true);
     }, 0);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   // Simpan log dengan debounce agar tidak menulis tiap 5 detik.
@@ -190,9 +281,11 @@ export function useTelemetry() {
         if (records.length === 0) {
           window.localStorage.removeItem(STORAGE_KEY);
         } else {
+          // Cache lokal hanya cadangan: simpan sebagian agar tidak menulis
+          // ~1 MB ke localStorage setiap kali data baru masuk.
           window.localStorage.setItem(
             STORAGE_KEY,
-            JSON.stringify(records.slice(-MAX_RECORDS)),
+            JSON.stringify(records.slice(-500)),
           );
         }
       } catch {
@@ -202,6 +295,106 @@ export function useTelemetry() {
 
     return () => window.clearTimeout(timer);
   }, [records, hydrated]);
+
+  // Simpan ke database: hanya satu tab (leader) yang mengirim agar tidak dobel.
+  useEffect(() => {
+    const leaderKey = `${STORAGE_KEY}:leader`;
+
+    if (!tabIdRef.current) {
+      tabIdRef.current = `tab_${Math.random().toString(36).slice(2, 10)}`;
+    }
+    const tabId = tabIdRef.current;
+
+    const claimLeadership = () => {
+      try {
+        const now = Date.now();
+        const raw = window.localStorage.getItem(leaderKey);
+
+        if (raw) {
+          const parsed = JSON.parse(raw) as { id?: unknown; at?: unknown };
+          const isSelf = parsed.id === tabId;
+          const isFresh =
+            typeof parsed.at === "number" && now - parsed.at < 8_000;
+
+          if (!isSelf && isFresh) {
+            leaderRef.current = false;
+            return;
+          }
+        }
+
+        window.localStorage.setItem(
+          leaderKey,
+          JSON.stringify({ id: tabId, at: now }),
+        );
+        leaderRef.current = true;
+      } catch {
+        // localStorage diblokir → izinkan tab ini menulis.
+        leaderRef.current = true;
+      }
+    };
+
+    const flush = async () => {
+      if (!leaderRef.current || pendingRef.current.length === 0) return;
+
+      const batch = pendingRef.current.splice(0, 50);
+
+      try {
+        const response = await fetch("/api/telemetry", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ records: batch }),
+          keepalive: true,
+        });
+
+        if (!response.ok) throw new Error(await response.text());
+      } catch {
+        // Simpan kembali untuk dicoba pada tick berikutnya.
+        pendingRef.current = [...batch, ...pendingRef.current].slice(-200);
+      }
+    };
+
+    claimLeadership();
+
+    const leaderTimer = window.setInterval(claimLeadership, 3_000);
+    const flushTimer = window.setInterval(() => {
+      void flush();
+    }, 5_000);
+
+    const handlePageHide = () => {
+      if (pendingRef.current.length === 0) return;
+
+      const batch = pendingRef.current.splice(0, 50);
+
+      try {
+        const blob = new Blob([JSON.stringify({ records: batch })], {
+          type: "application/json",
+        });
+
+        if (!navigator.sendBeacon("/api/telemetry", blob)) {
+          pendingRef.current = [...batch, ...pendingRef.current].slice(-200);
+        }
+      } catch {
+        pendingRef.current = [...batch, ...pendingRef.current].slice(-200);
+      }
+    };
+
+    window.addEventListener("pagehide", handlePageHide);
+
+    return () => {
+      window.clearInterval(leaderTimer);
+      window.clearInterval(flushTimer);
+      window.removeEventListener("pagehide", handlePageHide);
+
+      try {
+        const raw = window.localStorage.getItem(leaderKey);
+        if (raw && (JSON.parse(raw) as { id?: unknown }).id === tabId) {
+          window.localStorage.removeItem(leaderKey);
+        }
+      } catch {
+        // Abaikan.
+      }
+    };
+  }, []);
 
   // Watchdog: jangan biarkan status "Menghubungkan…" menggantung selamanya
   // ketika WebSocket diblokir jaringan/browser (tanpa event error/close).
@@ -214,7 +407,7 @@ export function useTelemetry() {
       setConnectionError(
         (current) =>
           current ??
-          "Broker tidak merespons dalam 15 detik. Port 8884 (WSS) mungkin diblokir jaringan, VPN, firewall, atau extension browser.",
+          "Broker tidak merespons dalam 15 detik (port 8884/WSS bisa diblokir jaringan, VPN, firewall, atau extension). Dashboard mencoba menyambung ulang otomatis.",
       );
     }, 15_000);
 
@@ -249,9 +442,27 @@ export function useTelemetry() {
       };
     }
 
+    // Broker publik kadang menerima socket tetapi tidak mengirim CONNACK
+    // ("connack timeout"), sehingga reconnect internal mqtt.js tidak pernah
+    // selesai. Setelah beberapa saat, buang client dan buat ulang dengan
+    // clientId baru memakai backoff (20s → 40s → 60s).
+    const resetDelay = Math.min(
+      60_000,
+      20_000 * 2 ** Math.min(failureRef.current, 2),
+    );
+
+    const resetTimer = window.setTimeout(() => {
+      if (disposed || connectedRef.current) return;
+      failureRef.current += 1;
+      setRetryCount(failureRef.current);
+      setConnectionAttempt((value) => value + 1);
+    }, resetDelay);
+
     client.on("connect", () => {
       if (disposed) return;
       connectedRef.current = true;
+      failureRef.current = 0;
+      setRetryCount(0);
       setStatus("connected");
       setConnectionError(null);
       client?.subscribe(MQTT_TOPIC, { qos: 0 });
@@ -273,7 +484,7 @@ export function useTelemetry() {
       setConnectionError(
         (current) =>
           current ??
-          "Koneksi ke broker terputus atau ditolak. Periksa jaringan/port 8884 (WSS), VPN, firewall, dan extension browser, lalu klik “Hubungkan ulang”.",
+          "Koneksi ke broker terputus atau ditolak. Periksa jaringan/port 8884 (WSS), VPN, firewall, dan extension browser. Dashboard menyambung ulang otomatis.",
       );
       setStatus((previous) =>
         previous === "connecting" ? "reconnecting" : "disconnected",
@@ -306,11 +517,73 @@ export function useTelemetry() {
 
     return () => {
       disposed = true;
+      window.clearTimeout(resetTimer);
       // Jangan removeAllListeners(): timer connack yang masih berjalan dapat
       // memancarkan "error" tanpa listener dan menjadi uncaught exception.
       client.end(true);
     };
   }, [ingest, connectionAttempt]);
+
+  // Fallback: saat broker tidak terhubung (atau data basi), ambil baris baru
+  // dari database tiap 5 detik. Hanya request pendek, jadi aman di Vercel.
+  useEffect(() => {
+    let cancelled = false;
+
+    const poll = async () => {
+      if (cancelled || modeRef.current !== "live") return;
+
+      const now = Date.now();
+      const last = latestReceivedRef.current;
+      const stale = last === null || now - last > OFFLINE_TIMEOUT_MS;
+      const interval = connectedRef.current ? 15_000 : 5_000;
+
+      if (connectedRef.current && !stale) return;
+      if (now - lastPollRef.current < interval) return;
+      lastPollRef.current = now;
+
+      const query = last
+        ? `since=${encodeURIComponent(new Date(last).toISOString())}&pageSize=200`
+        : "page=1&pageSize=200";
+
+      try {
+        const response = await fetch(`/api/telemetry?${query}`, {
+          cache: "no-store",
+        });
+        if (!response.ok || cancelled) return;
+
+        const data: unknown = await response.json();
+        const list = (data as { records?: unknown } | null)?.records;
+
+        if (!Array.isArray(list) || cancelled) return;
+
+        const valid = list.filter(isTelemetryRecord);
+        if (valid.length === 0) return;
+
+        const newest = valid.reduce(
+          (max, record) => Math.max(max, record.receivedAt),
+          last ?? 0,
+        );
+
+        latestReceivedRef.current = newest;
+        setRecords((current) => mergeRecords(valid, current));
+        setLastReceivedAt((current) =>
+          current === null ? newest : Math.max(current, newest),
+        );
+        setFallback(true);
+      } catch {
+        // Diamkan: percobaan berikutnya tetap berjalan.
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 5_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   // NFR-02: deteksi offline berdasarkan gap > 15 detik.
   useEffect(() => {
@@ -406,8 +679,12 @@ export function useTelemetry() {
     setLastReceivedAt(null);
     setOffline(false);
     setSimOffline(false);
+    pendingRef.current = [];
     alarmRef.current = false;
     wasOfflineRef.current = false;
+    latestReceivedRef.current = null;
+    lastPollRef.current = 0;
+    setFallback(false);
 
     try {
       window.localStorage.removeItem(STORAGE_KEY);
@@ -426,6 +703,8 @@ export function useTelemetry() {
   return {
     status,
     connectionError,
+    retryCount,
+    fallback,
     latest,
     records,
     chartRecords,

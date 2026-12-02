@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { CardShell } from "@/components/ui/card-shell";
 import { Chip } from "@/components/ui/chip";
 import { PAGE_SIZE } from "@/lib/config";
-import { buildCsv, downloadCsv } from "@/lib/csv";
+import { buildCsv, downloadBlob, downloadCsv } from "@/lib/csv";
 import { formatMetric } from "@/lib/telemetry";
 import type { TelemetryRecord } from "@/lib/types";
 
@@ -18,6 +18,7 @@ interface TelemetryTableProps {
 export function TelemetryTable({ records, onClear }: TelemetryTableProps) {
   const [page, setPage] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const totalPages = Math.max(1, Math.ceil(records.length / PAGE_SIZE));
   const safePage = Math.min(Math.max(1, page), totalPages);
@@ -31,10 +32,37 @@ export function TelemetryTable({ records, onClear }: TelemetryTableProps) {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const handleExport = () => {
-    if (records.length === 0) return;
-    downloadCsv("gudang_beku.csv", buildCsv(records));
-    setToast(`gudang_beku.csv dibuat (${records.length} baris telemetri).`);
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+
+    try {
+      const response = await fetch("/api/telemetry/export", {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error(String(response.status));
+
+      const blob = await response.blob();
+      const text = await blob.text();
+      const dataRows = Math.max(0, text.trim().split(/\r?\n/).length - 1);
+
+      if (dataRows === 0) throw new Error("empty");
+
+      downloadBlob("gudang_beku.csv", blob);
+      setToast(`gudang_beku.csv diunduh dari database (${dataRows} baris).`);
+    } catch {
+      if (records.length === 0) {
+        setToast("Belum ada riwayat untuk diekspor.");
+        return;
+      }
+
+      downloadCsv("gudang_beku.csv", buildCsv(records));
+      setToast(
+        `gudang_beku.csv dibuat dari sesi ini (${records.length} baris).`,
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleClear = () => {
@@ -54,8 +82,8 @@ export function TelemetryTable({ records, onClear }: TelemetryTableProps) {
               Riwayat Log Telemetri
             </h2>
             <p className="mt-0.5 text-xs leading-4 text-ink-muted">
-              Pencatatan sesi aktif ({records.length} baris) untuk ekspor
-              laporan gudang_beku.csv
+              Riwayat tersimpan + sesi aktif ({records.length} baris) · ekspor
+              gudang_beku.csv
             </p>
           </div>
 
@@ -73,11 +101,11 @@ export function TelemetryTable({ records, onClear }: TelemetryTableProps) {
             <button
               type="button"
               onClick={handleExport}
-              disabled={records.length === 0}
+              disabled={exporting}
               className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              Download CSV
+              {exporting ? "Menyiapkan…" : "Download CSV"}
             </button>
           </div>
         </header>

@@ -20,6 +20,8 @@ const statusMeta: Record<
 interface HeaderProps {
   status: MqttStatus;
   connectionError: string | null;
+  retryCount: number;
+  fallback: boolean;
   mode: TelemetrySource;
   offline: boolean;
   latest: TelemetryRecord | null;
@@ -31,6 +33,8 @@ interface HeaderProps {
 export function Header({
   status,
   connectionError,
+  retryCount,
+  fallback,
   mode,
   offline,
   latest,
@@ -40,6 +44,10 @@ export function Header({
 }: HeaderProps) {
   const meta = statusMeta[status];
   const awaiting = lastReceivedAt === null;
+  const statusLabel =
+    status === "reconnecting" && retryCount > 0
+      ? `${meta.label} (${retryCount})`
+      : meta.label;
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-card/95 backdrop-blur">
@@ -82,8 +90,15 @@ export function Header({
               }`}
               aria-hidden="true"
             />
-            {meta.label}
+            {statusLabel}
           </Chip>
+
+          {fallback && (
+            <Chip tone="blue">
+              <Radio className="h-3 w-3" aria-hidden="true" />
+              Sumber: riwayat DB
+            </Chip>
+          )}
 
           <Chip tone={offline ? "amber" : awaiting ? "neutral" : "blue"}>
             {offline ? (
@@ -121,8 +136,10 @@ export function Header({
           <p className="mx-auto flex w-full max-w-[1440px] items-start gap-1.5 px-4 py-1.5 text-[11px] leading-4 text-on-danger-container sm:px-6">
             <Radio className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
             <span>
-              Diagnostik koneksi broker: {connectionError}. Periksa jaringan
-              (port 8884/WSS), matikan VPN/adblock, lalu klik “Hubungkan ulang”.
+              Diagnostik koneksi broker: {connectionError}. Dashboard mencoba
+              menyambung ulang otomatis dan tetap menampilkan riwayat
+              tersimpan. Jika perlu, matikan VPN/adblock lalu klik “Hubungkan
+              ulang”.
             </span>
           </p>
         </div>

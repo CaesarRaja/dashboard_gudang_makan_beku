@@ -19,6 +19,8 @@ export function Dashboard() {
       <Header
         status={telemetry.status}
         connectionError={telemetry.connectionError}
+        retryCount={telemetry.retryCount}
+        fallback={telemetry.fallback}
         mode={telemetry.mode}
         offline={telemetry.offline}
         latest={telemetry.latest}

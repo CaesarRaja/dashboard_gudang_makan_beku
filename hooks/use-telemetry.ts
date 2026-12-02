@@ -1,6 +1,6 @@
 "use client";
 
-import mqtt, { type MqttClient } from "mqtt";
+import mqtt from "mqtt";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -81,11 +81,13 @@ export function useTelemetry() {
   const [incidents, setIncidents] = useState<AlarmIncident[]>([]);
   const [rejected, setRejected] = useState(0);
   const [hydrated, setHydrated] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
 
-  const clientRef = useRef<MqttClient | null>(null);
   const modeRef = useRef<TelemetrySource>("live");
   const buzzerRef = useRef(false);
   const alarmRef = useRef(false);
+  const connectedRef = useRef(false);
   const incidentIdRef = useRef(1);
 
   useEffect(() => {
@@ -201,25 +203,58 @@ export function useTelemetry() {
     return () => window.clearTimeout(timer);
   }, [records, hydrated]);
 
+  // Watchdog: jangan biarkan status "Menghubungkan…" menggantung selamanya
+  // ketika WebSocket diblokir jaringan/browser (tanpa event error/close).
+  // Diletakkan sebelum efek koneksi agar tetap berjalan bila pembuatan client
+  // MQTT gagal.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (connectedRef.current) return;
+      setStatus("disconnected");
+      setConnectionError(
+        (current) =>
+          current ??
+          "Broker tidak merespons dalam 15 detik. Port 8884 (WSS) mungkin diblokir jaringan, VPN, firewall, atau extension browser.",
+      );
+    }, 15_000);
+
+    return () => window.clearTimeout(timer);
+  }, [connectionAttempt]);
+
   // Koneksi MQTT over Secure WebSocket.
   useEffect(() => {
     let disposed = false;
+    let client: ReturnType<typeof mqtt.connect> | null = null;
 
-    const client = mqtt.connect(MQTT_URL, {
-      clientId: clientId(),
-      clean: true,
-      keepalive: 30,
-      reconnectPeriod: 4_000,
-      connectTimeout: 15_000,
-      protocolVersion: 4,
-    });
+    try {
+      client = mqtt.connect(MQTT_URL, {
+        clientId: clientId(),
+        clean: true,
+        keepalive: 30,
+        reconnectPeriod: 4_000,
+        connectTimeout: 15_000,
+        protocolVersion: 4,
+      });
+    } catch (error) {
+      // WebSocket dapat ditolak browser (kebijakan/extension) secara sinkron.
+      const message = error instanceof Error ? error.message : String(error);
+      window.setTimeout(() => {
+        if (disposed) return;
+        setStatus("disconnected");
+        setConnectionError(message);
+      }, 0);
 
-    clientRef.current = client;
+      return () => {
+        disposed = true;
+      };
+    }
 
     client.on("connect", () => {
       if (disposed) return;
+      connectedRef.current = true;
       setStatus("connected");
-      client.subscribe(MQTT_TOPIC, { qos: 0 });
+      setConnectionError(null);
+      client?.subscribe(MQTT_TOPIC, { qos: 0 });
     });
 
     client.on("reconnect", () => {
@@ -227,23 +262,33 @@ export function useTelemetry() {
     });
 
     client.on("offline", () => {
-      if (!disposed) setStatus("reconnecting");
+      if (disposed) return;
+      connectedRef.current = false;
+      setStatus("reconnecting");
     });
 
     client.on("close", () => {
-      if (!disposed) {
-        setStatus((previous) =>
-          previous === "connecting" ? "reconnecting" : "disconnected",
-        );
-      }
+      if (disposed) return;
+      connectedRef.current = false;
+      setConnectionError(
+        (current) =>
+          current ??
+          "Koneksi ke broker terputus atau ditolak. Periksa jaringan/port 8884 (WSS), VPN, firewall, dan extension browser, lalu klik “Hubungkan ulang”.",
+      );
+      setStatus((previous) =>
+        previous === "connecting" ? "reconnecting" : "disconnected",
+      );
     });
 
-    client.on("error", () => {
-      if (!disposed) {
-        setStatus((previous) =>
-          previous === "connected" ? "reconnecting" : previous,
-        );
-      }
+    client.on("error", (error) => {
+      if (disposed) return;
+      connectedRef.current = false;
+      setConnectionError(
+        error instanceof Error ? error.message : String(error),
+      );
+      setStatus((previous) =>
+        previous === "connected" ? "reconnecting" : previous,
+      );
     });
 
     client.on("message", (topic, payload) => {
@@ -264,9 +309,8 @@ export function useTelemetry() {
       // Jangan removeAllListeners(): timer connack yang masih berjalan dapat
       // memancarkan "error" tanpa listener dan menjadi uncaught exception.
       client.end(true);
-      clientRef.current = null;
     };
-  }, [ingest]);
+  }, [ingest, connectionAttempt]);
 
   // NFR-02: deteksi offline berdasarkan gap > 15 detik.
   useEffect(() => {
@@ -373,15 +417,15 @@ export function useTelemetry() {
   }, []);
 
   const reconnect = useCallback(() => {
-    const client = clientRef.current;
-    if (!client) return;
-
+    connectedRef.current = false;
     setStatus("connecting");
-    client.reconnect();
+    setConnectionError(null);
+    setConnectionAttempt((value) => value + 1);
   }, []);
 
   return {
     status,
+    connectionError,
     latest,
     records,
     chartRecords,

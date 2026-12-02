@@ -13,12 +13,13 @@ const statusMeta: Record<
 > = {
   connected: { label: "HiveMQ Connected", tone: "green" },
   connecting: { label: "Menghubungkan…", tone: "amber" },
-  reconnecting: { label: "Reconnecting…", tone: "amber" },
-  disconnected: { label: "Disconnected", tone: "red" },
+  reconnecting: { label: "Menyambung ulang…", tone: "amber" },
+  disconnected: { label: "Tidak terhubung", tone: "red" },
 };
 
 interface HeaderProps {
   status: MqttStatus;
+  connectionError: string | null;
   mode: TelemetrySource;
   offline: boolean;
   latest: TelemetryRecord | null;
@@ -29,6 +30,7 @@ interface HeaderProps {
 
 export function Header({
   status,
+  connectionError,
   mode,
   offline,
   latest,
@@ -101,18 +103,30 @@ export function Header({
             {lastReceivedAt ? formatTime(lastReceivedAt) : "--:--:--"}
           </span>
 
-          {status === "disconnected" && (
+          {status !== "connected" && (
             <button
               type="button"
               onClick={onReconnect}
               className="inline-flex items-center gap-1.5 rounded border border-line bg-card px-2 py-1 text-[11px] font-semibold text-ink transition-colors hover:bg-surface-low focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
             >
               <RotateCw className="h-3 w-3" aria-hidden="true" />
-              Hubungkan
+              Hubungkan ulang
             </button>
           )}
         </div>
       </div>
+
+      {connectionError && status !== "connected" && (
+        <div className="border-t border-danger/20 bg-danger-container/50">
+          <p className="mx-auto flex w-full max-w-[1440px] items-start gap-1.5 px-4 py-1.5 text-[11px] leading-4 text-on-danger-container sm:px-6">
+            <Radio className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>
+              Diagnostik koneksi broker: {connectionError}. Periksa jaringan
+              (port 8884/WSS), matikan VPN/adblock, lalu klik “Hubungkan ulang”.
+            </span>
+          </p>
+        </div>
+      )}
 
       {rejected > 0 && (
         <div className="border-t border-warn-amber/30 bg-warn-amber-container/60">

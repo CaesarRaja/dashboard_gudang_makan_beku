@@ -40,7 +40,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="id"
       className={`${display.variable} ${body.variable} ${mono.variable}`}
     >
-      <body className="min-h-dvh antialiased">{children}</body>
+      <body className="min-h-dvh antialiased">
+        <noscript>
+          <div className="border-b-2 border-danger bg-danger-container px-4 py-3 text-center text-sm leading-6 font-semibold text-on-danger-container">
+            JavaScript nonaktif di browser ini. Dashboard memerlukan JavaScript
+            untuk terhubung ke MQTT dan menampilkan data secara real-time.
+            Aktifkan JavaScript untuk alamat ini (ikon pengaturan situs di kiri
+            address bar), lalu muat ulang halaman.
+          </div>
+        </noscript>
+        {children}
+      </body>
     </html>
   );
 }

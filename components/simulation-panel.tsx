@@ -24,8 +24,15 @@ export function SimulationPanel({
   const activeScenario = SCENARIOS.find((item) => item.id === active);
 
   const handleMode = (next: TelemetrySource) => {
+    if (next === "sim") {
+      // Beri umpan balik langsung agar tombol terasa berfungsi.
+      onRunScenario("normal");
+      setActive("normal");
+      return;
+    }
+
     onSwitchMode(next);
-    if (next === "live") setActive(null);
+    setActive(null);
   };
 
   const handleScenario = (id: ScenarioId) => {

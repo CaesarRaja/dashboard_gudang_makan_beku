@@ -18,6 +18,7 @@ export function Dashboard() {
     <div className="flex min-h-dvh flex-col">
       <Header
         status={telemetry.status}
+        connectionError={telemetry.connectionError}
         mode={telemetry.mode}
         offline={telemetry.offline}
         latest={telemetry.latest}

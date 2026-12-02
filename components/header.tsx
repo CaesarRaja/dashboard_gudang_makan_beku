@@ -3,9 +3,8 @@
 import { Clock, Radio, RotateCw, Snowflake, Wifi, WifiOff } from "lucide-react";
 
 import { Chip } from "@/components/ui/chip";
-import { MQTT_TOPIC } from "@/lib/config";
 import { formatTime } from "@/lib/telemetry";
-import type { MqttStatus, TelemetryRecord, TelemetrySource } from "@/lib/types";
+import type { MqttStatus, TelemetryRecord } from "@/lib/types";
 
 const statusMeta: Record<
   MqttStatus,
@@ -22,7 +21,6 @@ interface HeaderProps {
   connectionError: string | null;
   retryCount: number;
   fallback: boolean;
-  mode: TelemetrySource;
   offline: boolean;
   latest: TelemetryRecord | null;
   lastReceivedAt: number | null;
@@ -35,7 +33,6 @@ export function Header({
   connectionError,
   retryCount,
   fallback,
-  mode,
   offline,
   latest,
   lastReceivedAt,
@@ -60,24 +57,14 @@ export function Header({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-display text-base font-semibold leading-6 tracking-tight text-ink sm:text-lg">
-                IIoT Monitoring Gudang Beku — Kelompok 3
+                IIoT Monitoring Gudang Beku
               </h1>
-              <span className="rounded border border-line bg-surface-low px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
-                UAS_Kel_3_5A
-              </span>
             </div>
-            <p className="mt-0.5 truncate font-mono text-[11px] leading-4 text-ink-muted">
-              wss://broker.hivemq.com:8884/mqtt · Topic: {MQTT_TOPIC}
-            </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {mode === "sim" ? (
-            <Chip tone="amber">MODE SIMULASI</Chip>
-          ) : (
-            <Chip tone="neutral">DATA LIVE</Chip>
-          )}
+          <Chip tone="neutral">DATA LIVE</Chip>
 
           <Chip tone={meta.tone}>
             <span

@@ -221,22 +221,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 
     <main class="flex-1 max-w-[1440px] w-full mx-auto px-gutter-md lg:px-gutter-lg pt-gutter-lg pb-24 flex flex-col gap-gutter-lg">
 
-      <!-- Interactive UAS Demo / Scenario Switcher Strip -->
-      <section aria-label="Simulasi Skenario Telemetri" class="bg-light-surface-container-low border border-light-outline-variant rounded-lg px-gutter-md py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-sm">
-        <div class="flex items-center gap-gutter-sm">
-          <span class="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">tune</span>
-          <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Simulasi Payload ESP32:</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-gutter-xs" role="group" aria-label="Pilih skenario simulasi">
-          <button type="button" onclick="applyScenario(&#39;normal&#39;)" id="btn-sc-normal" class="sc-btn px-gutter-sm py-gutter-xs rounded font-label text-label-sm bg-light-primary text-light-on-primary transition-colors duration-state-change">Normal (-19.5°C)</button>
-          <button type="button" onclick="applyScenario(&#39;cold&#39;)" id="btn-sc-cold" class="sc-btn px-gutter-sm py-gutter-xs rounded font-label text-label-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change">Tercapai (-22.8°C)</button>
-          <button type="button" onclick="applyScenario(&#39;hot&#39;)" id="btn-sc-hot" class="sc-btn px-gutter-sm py-gutter-xs rounded font-label text-label-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change">Suhu Kritis (-13.8°C)</button>
-          <button type="button" onclick="applyScenario(&#39;humid&#39;)" id="btn-sc-humid" class="sc-btn px-gutter-sm py-gutter-xs rounded font-label text-label-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change">RH Tinggi (88.2%)</button>
-          <button type="button" onclick="applyScenario(&#39;nan&#39;)" id="btn-sc-nan" class="sc-btn px-gutter-sm py-gutter-xs rounded font-label text-label-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change">Sensor Error (NaN)</button>
-          <button type="button" onclick="applyScenario(&#39;offline&#39;)" id="btn-sc-offline" class="sc-btn px-gutter-sm py-gutter-xs rounded font-label text-label-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change">ESP32 Offline (&gt;15s)</button>
-        </div>
-      </section>
-
       <!-- UI-05: Dynamic Alarm Banner (Hidden when Normal) -->
       <div id="alarm-banner" role="alert" data-component-id="alert-error" data-component-type="alert" data-component-variant="error" class="hidden w-full flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md px-gutter-lg py-gutter-md rounded-lg bg-light-error-container text-light-on-error-container border border-light-error alarm-pulse">
         <div class="flex items-center gap-gutter-md">
@@ -915,50 +899,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       }).join('');
     }
 
-    function applyScenario(scenario) {
-      document.querySelectorAll('.sc-btn').forEach(btn => {
-        btn.className = 'sc-btn px-gutter-sm py-gutter-xs rounded font-label text-label-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors duration-state-change';
-      });
-      const activeBtn = document.getElementById(`btn-sc-${scenario}`);
-      if (activeBtn) {
-        activeBtn.className = 'sc-btn px-gutter-sm py-gutter-xs rounded font-label text-label-sm bg-light-primary text-light-on-primary transition-colors duration-state-change';
-      }
-
-      const now = new Date();
-      const pad = n => String(n).padStart(2, '0');
-      const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-
-      if (scenario === 'offline') {
-        const last = dataLog[dataLog.length - 1];
-        updateGaugesAndCards(last.temp, last.humid, last.cooler, true);
-        alarmIncidents.unshift({ id: Date.now(), time: timeStr, type: 'ESP32 Offline', detail: 'Tidak ada payload > 15 detik', acked: false });
-        renderAlarmIncidents();
-        return;
-      }
-
-      let temp = -19.5, humid = 72.4, cooler = 'ON', alarm = 'NORMAL';
-      if (scenario === 'cold') {
-        temp = -22.8; humid = 68.5; cooler = 'OFF'; alarm = 'NORMAL';
-      } else if (scenario === 'hot') {
-        temp = -13.8; humid = 76.0; cooler = 'ON'; alarm = 'BAHAYA';
-        alarmIncidents.unshift({ id: Date.now(), time: timeStr, type: 'Suhu Kritis', detail: 'Suhu mencapai -13.8°C (≥ -15.0°C)', acked: false });
-      } else if (scenario === 'humid') {
-        temp = -18.9; humid = 88.2; cooler = 'ON'; alarm = 'BAHAYA';
-        alarmIncidents.unshift({ id: Date.now(), time: timeStr, type: 'Kelembapan Tinggi', detail: 'RH mencapai 88.2% (≥ 85.0%)', acked: false });
-      } else if (scenario === 'nan') {
-        temp = null; humid = null; cooler = 'OFF'; alarm = 'SENSOR ERROR';
-        alarmIncidents.unshift({ id: Date.now(), time: timeStr, type: 'Sensor Error', detail: 'Payload DHT22 bernilai NaN / putus', acked: false });
-      }
-
-      document.getElementById('last-updated-time').textContent = timeStr;
-      dataLog.push({ time: timeStr, temp, humid, cooler, alarm });
-      if (dataLog.length > 30) dataLog.shift();
-
-      updateGaugesAndCards(temp, humid, cooler, false);
-      renderChart();
-      renderTable();
-      renderAlarmIncidents();
-    }
 
     function showCsvToast() {
       const toast = document.getElementById('csv-toast');

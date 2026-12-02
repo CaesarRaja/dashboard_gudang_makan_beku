@@ -12,7 +12,6 @@ import {
   RESTORE_WINDOW_MS,
   STORAGE_KEY,
 } from "@/lib/config";
-import { scenarioPayload, type ScenarioId } from "@/lib/simulation";
 import {
   clientId,
   createRecord,
@@ -24,7 +23,6 @@ import type {
   MqttStatus,
   TelemetryPayload,
   TelemetryRecord,
-  TelemetrySource,
 } from "@/lib/types";
 
 function playBeep(): void {
@@ -88,10 +86,8 @@ function mergeRecords(
 export function useTelemetry() {
   const [status, setStatus] = useState<MqttStatus>("connecting");
   const [records, setRecords] = useState<TelemetryRecord[]>([]);
-  const [mode, setMode] = useState<TelemetrySource>("live");
   const [lastReceivedAt, setLastReceivedAt] = useState<number | null>(null);
   const [offline, setOffline] = useState(false);
-  const [simOffline, setSimOffline] = useState(false);
   const [buzzerOn, setBuzzerOn] = useState(false);
   const [incidents, setIncidents] = useState<AlarmIncident[]>([]);
   const [rejected, setRejected] = useState(0);
@@ -101,7 +97,6 @@ export function useTelemetry() {
   const [retryCount, setRetryCount] = useState(0);
   const [fallback, setFallback] = useState(false);
 
-  const modeRef = useRef<TelemetrySource>("live");
   const buzzerRef = useRef(false);
   const alarmRef = useRef(false);
   const connectedRef = useRef(false);
@@ -112,10 +107,6 @@ export function useTelemetry() {
   const failureRef = useRef(0);
   const latestReceivedRef = useRef<number | null>(null);
   const lastPollRef = useRef(0);
-
-  useEffect(() => {
-    modeRef.current = mode;
-  }, [mode]);
 
   useEffect(() => {
     buzzerRef.current = buzzerOn;
@@ -138,9 +129,9 @@ export function useTelemetry() {
   }, []);
 
   const ingest = useCallback(
-    (payload: TelemetryPayload, source: TelemetrySource) => {
+    (payload: TelemetryPayload) => {
       const now = Date.now();
-      const record = createRecord(payload, now, source);
+      const record = createRecord(payload, now, "live");
 
       setRecords((previous) => {
         const next = [...previous, record];
@@ -151,10 +142,8 @@ export function useTelemetry() {
 
       setLastReceivedAt(now);
 
-      if (source === "live") {
-        latestReceivedRef.current = now;
-        setFallback(false);
-      }
+      latestReceivedRef.current = now;
+      setFallback(false);
 
       // Antrekan untuk disimpan ke database (batch tiap 5 detik).
       pendingRef.current.push(record);
@@ -162,11 +151,7 @@ export function useTelemetry() {
         pendingRef.current = pendingRef.current.slice(-200);
       }
 
-      if (source === "live") {
-        setOffline(false);
-      } else {
-        setSimOffline(false);
-      }
+      setOffline(false);
 
       if (record.alarm && !alarmRef.current) {
         pushIncident(
@@ -504,15 +489,13 @@ export function useTelemetry() {
 
     client.on("message", (topic, payload) => {
       if (disposed || topic !== MQTT_TOPIC) return;
-      if (modeRef.current !== "live") return;
-
       const parsed = parseTelemetry(payload.toString());
       if (!parsed) {
         setRejected((previous) => previous + 1);
         return;
       }
 
-      ingest(parsed, "live");
+      ingest(parsed);
     });
 
     return () => {
@@ -530,7 +513,7 @@ export function useTelemetry() {
     let cancelled = false;
 
     const poll = async () => {
-      if (cancelled || modeRef.current !== "live") return;
+      if (cancelled) return;
 
       const now = Date.now();
       const last = latestReceivedRef.current;
@@ -587,29 +570,25 @@ export function useTelemetry() {
 
   // NFR-02: deteksi offline berdasarkan gap > 15 detik.
   useEffect(() => {
-    if (mode !== "live") return;
-
     const timer = window.setInterval(() => {
       if (lastReceivedAt === null) return;
       setOffline(Date.now() - lastReceivedAt > OFFLINE_TIMEOUT_MS);
     }, 1_000);
 
     return () => window.clearInterval(timer);
-  }, [mode, lastReceivedAt]);
-
-  const effectiveOffline = mode === "sim" ? simOffline : offline;
+  }, [lastReceivedAt]);
 
   // Catat insiden saat perangkat pertama kali terdeteksi offline.
   const wasOfflineRef = useRef(false);
   useEffect(() => {
-    if (effectiveOffline && !wasOfflineRef.current) {
+    if (offline && !wasOfflineRef.current) {
       pushIncident(
         "ESP32 Offline",
         "Tidak ada payload baru diterima selama lebih dari 15 detik.",
       );
     }
-    wasOfflineRef.current = effectiveOffline;
-  }, [effectiveOffline, pushIncident]);
+    wasOfflineRef.current = offline;
+  }, [offline, pushIncident]);
 
   const latest = records.length > 0 ? records[records.length - 1] : null;
 
@@ -624,35 +603,6 @@ export function useTelemetry() {
   const unackedCount = useMemo(
     () => incidents.filter((incident) => !incident.acked).length,
     [incidents],
-  );
-
-  const switchMode = useCallback((next: TelemetrySource) => {
-    modeRef.current = next;
-    setMode(next);
-
-    if (next === "sim") {
-      setOffline(false);
-    } else {
-      setSimOffline(false);
-      setOffline(false);
-    }
-  }, []);
-
-  const runScenario = useCallback(
-    (id: ScenarioId) => {
-      const payload = scenarioPayload(id);
-
-      switchMode("sim");
-
-      if (!payload) {
-        setSimOffline(true);
-        return;
-      }
-
-      setSimOffline(false);
-      ingest(payload, "sim");
-    },
-    [ingest, switchMode],
   );
 
   const ackIncident = useCallback((id: number) => {
@@ -678,7 +628,6 @@ export function useTelemetry() {
     setIncidents([]);
     setLastReceivedAt(null);
     setOffline(false);
-    setSimOffline(false);
     pendingRef.current = [];
     alarmRef.current = false;
     wasOfflineRef.current = false;
@@ -708,15 +657,12 @@ export function useTelemetry() {
     latest,
     records,
     chartRecords,
-    mode,
-    offline: effectiveOffline,
+    offline,
     lastReceivedAt,
     rejected,
     incidents,
     unackedCount,
     buzzerOn,
-    switchMode,
-    runScenario,
     ackIncident,
     ackAllIncidents,
     toggleBuzzer,

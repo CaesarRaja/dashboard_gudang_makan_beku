@@ -48,8 +48,7 @@ perangkat, bukan dihitung ulang oleh web.
 
 > **Catatan firmware:** project Wokwi tidak diubah. Saat sensor DHT22 gagal,
 > firmware tidak mengirim payload (hanya memaksa cooler ON). Karena itu dashboard
-> akan menampilkannya sebagai **ESP32 Offline**, bukan "sensor error". Visualisasi
-> sensor error tersedia melalui **Mode Simulasi**.
+> akan menampilkannya sebagai **ESP32 Offline**, bukan "sensor error".
 
 ## Fitur
 
@@ -63,10 +62,6 @@ perangkat, bukan dihitung ulang oleh web.
 | UI-06 | Line chart suhu + kelembapan, rolling buffer 50 titik, garis referensi -18/-22°C |
 | UI-07 | Tabel riwayat (database + sesi aktif, pagination 50 baris) + ekspor `gudang_beku.csv` |
 | UI-08 | Manajemen alarm: aturan ambang, buzzer lokal (Web Audio), ack insiden |
-
-**Mode simulasi** (panel di atas dashboard) menyuntikkan payload tiruan ke
-pipeline yang sama untuk mendemokan skenario normal, suhu tercapai, suhu kritis,
-RH tinggi, sensor error, dan offline — tanpa mengubah firmware.
 
 ## Konfigurasi
 
@@ -159,7 +154,6 @@ app/
 components/
   dashboard.tsx       # komposisi layout
   header.tsx
-  simulation-panel.tsx
   status-banners.tsx
   gauge-cards.tsx     # gauge suhu & kelembapan
   radial-gauge.tsx    # SVG gauge generik
@@ -168,14 +162,13 @@ components/
   alarm-management.tsx
   telemetry-table.tsx
 hooks/
-  use-telemetry.ts    # MQTT, state sesi, simulasi, offline, sinkron DB
+  use-telemetry.ts    # MQTT, state sesi, offline, sinkron DB
 lib/
   config.ts           # broker, topic, ambang, batas buffer
   telemetry.ts        # validasi payload, evaluasi alarm, helper
   telemetry-db.ts     # mapping record ↔ baris tabel + validasi server
   supabase.ts         # client server-only (service role)
   csv.ts              # builder + download CSV
-  simulation.ts       # skenario demo
   types.ts
 supabase/
   schema.sql          # skema tabel, index, RLS, grant

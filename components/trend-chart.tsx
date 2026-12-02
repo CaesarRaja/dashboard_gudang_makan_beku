@@ -85,8 +85,7 @@ export function TrendChart({ records, offline }: TrendChartProps) {
         <div className="flex h-[240px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line bg-surface-low text-center">
           <p className="text-sm font-semibold text-ink">Menunggu data telemetri</p>
           <p className="max-w-sm text-xs leading-4 text-ink-muted">
-            Grafik akan terisi setelah payload pertama diterima dari HiveMQ,
-            atau gunakan panel simulasi untuk demo.
+            Grafik akan terisi setelah payload pertama diterima dari HiveMQ.
           </p>
         </div>
       ) : (

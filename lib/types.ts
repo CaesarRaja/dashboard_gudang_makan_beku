@@ -1,6 +1,6 @@
 export type CoolerStatus = "ON" | "OFF";
 
-/** Sumber data: broker MQTT atau panel simulasi UAS. */
+/** `sim` dipertahankan untuk membaca riwayat dari versi lama. */
 export type TelemetrySource = "live" | "sim";
 
 export type MqttStatus =

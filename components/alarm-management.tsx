@@ -65,7 +65,7 @@ export function AlarmManagement({
             Manajemen Peringatan Alarm
           </h2>
           <p className="mt-0.5 text-xs leading-4 text-ink-muted">
-            Aturan ambang batas fail-safe, kontrol buzzer lokal, dan pengakuan
+            Aturan ambang batas fail-safe, kontrol buzzer lokal, dan konfirmasi
             insiden alarm
           </p>
         </div>
@@ -97,7 +97,7 @@ export function AlarmManagement({
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45"
           >
             <CheckCheck className="h-4 w-4" aria-hidden="true" />
-            Akui Semua
+            Konfirmasi Semua
           </button>
         </div>
       </header>
@@ -133,7 +133,7 @@ export function AlarmManagement({
               Log Insiden Peringatan
             </h3>
             <Chip tone={unackedCount > 0 ? "red" : "green"}>
-              {unackedCount} Belum Diakui
+              {unackedCount} Belum Dikonfirmasi
             </Chip>
           </div>
 
@@ -176,7 +176,7 @@ export function AlarmManagement({
 
                   {incident.acked ? (
                     <span className="shrink-0 self-start text-[11px] font-semibold text-safe-emerald sm:self-center">
-                      Diakui
+                      Dikonfirmasi
                     </span>
                   ) : (
                     <button
@@ -184,7 +184,7 @@ export function AlarmManagement({
                       onClick={() => onAckIncident(incident.id)}
                       className="shrink-0 self-start rounded border border-line bg-surface-low px-2 py-1 text-[11px] font-semibold text-ink transition-colors hover:bg-surface-container focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:self-center"
                     >
-                      Akui
+                      Konfirmasi
                     </button>
                   )}
                 </div>

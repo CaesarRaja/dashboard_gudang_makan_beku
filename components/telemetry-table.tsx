@@ -79,7 +79,7 @@ export function TelemetryTable({ records, onClear }: TelemetryTableProps) {
         <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
             <h2 className="font-display text-lg font-semibold leading-6 tracking-tight text-ink">
-              Riwayat Log Telemetri
+              Riwayat Log
             </h2>
             <p className="mt-0.5 text-xs leading-4 text-ink-muted">
               Riwayat tersimpan + sesi aktif ({records.length} baris) · ekspor

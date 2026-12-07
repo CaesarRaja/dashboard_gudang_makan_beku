@@ -1,4 +1,4 @@
-# IIoT Monitoring Gudang Makanan Beku — Kelompok 3
+# IoT Monitoring Gudang Makanan Beku — Kelompok 3
 
 Dashboard monitoring suhu & kelembapan gudang beku secara real-time. Data dikirim
 oleh ESP32 (Wokwi) melalui **MQTT over Secure WebSocket** ke broker HiveMQ dan

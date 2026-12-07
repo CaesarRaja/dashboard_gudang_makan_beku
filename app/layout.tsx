@@ -29,7 +29,7 @@ const mono = Red_Hat_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "IIoT Monitoring Gudang Beku — Kelompok 3",
+  title: "IoT Monitoring Gudang Beku — Kelompok 3",
   description:
     "Dashboard real-time monitoring suhu dan kelembapan gudang makanan beku berbasis MQTT over Secure WebSocket (HiveMQ).",
 };

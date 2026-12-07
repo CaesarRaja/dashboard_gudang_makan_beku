@@ -57,7 +57,7 @@ export function Header({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-display text-base font-semibold leading-6 tracking-tight text-ink sm:text-lg">
-                IIoT Monitoring Gudang Beku
+                IoT Monitoring Gudang Beku
               </h1>
             </div>
           </div>
